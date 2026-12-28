@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Escáner DNI - IMCO (Contrato 37032601335)</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 600px; margin: 2rem auto; padding: 0 1rem; color: #111827; }
+    video { width: 100%; border-radius: 12px; background: #111; }
+    .controls { display: flex; gap: 0.75rem; margin: 1rem 0; flex-wrap: wrap; }
+    button { padding: 0.65rem 1rem; border: 0; border-radius: 8px; cursor: pointer; font-weight: 600; }
+    #btnStart { background: #111827; color: #fff; }
+    #btnReset { background: #e5e7eb; color: #111827; }
+    .card { border: 1px solid #d1d5db; border-radius: 12px; padding: 1rem; margin-top: 1rem; }
+    .ok { border-color: #16a34a; background: #f0fdf4; }
+    .err { border-color: #dc2626; background: #fef2f2; }
+    .meta { color: #4b5563; font-size: 0.9rem; margin-bottom: 1rem; }
+    pre { white-space: pre-wrap; word-break: break-word; font-size: 0.85rem; }
+  </style>
+</head>
+<body>
+  <h1>Escáner de DNI — IMCO</h1>
+  <p class="meta">Contrato 37032601335 · Servicio de Obras Electromecánicas (Sistema de Bombeo de Relaves Enlozada)</p>
+
+  <video id="video" playsinline muted></video>
+
+  <div class="controls">
+    <button id="btnStart">Activar cámara</button>
+    <button id="btnReset">Reset / Escanear de nuevo</button>
+  </div>
+
+  <div id="status">Cargando base de datos...</div>
+  <div id="result"></div>
+
+  <script type="module">
+    import { BrowserMultiFormatReader } from "https://cdn.jsdelivr.net/npm/@zxing/browser@0.1.5/+esm";
+
+    const videoEl = document.getElementById("video");
+    const statusEl = document.getElementById("status");
+    const resultEl = document.getElementById("result");
+    const btnStart = document.getElementById("btnStart");
+    const btnReset = document.getElementById("btnReset");
+
+    const codeReader = new BrowserMultiFormatReader();
+    let controls = null;
+    let locked = false;
+    let baseDatos = {};
+
+    async function cargarBD() {
+      try {
+        const resp = await fetch("./dni-db.json", { cache: "no-store" });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        baseDatos = await resp.json();
+        statusEl.textContent = `Base cargada (${Object.keys(baseDatos).length} registros). Listo para escanear.`;
+      } catch (e) {
+        statusEl.textContent = `Error al cargar dni-db.json: ${e.message}`;
+      }
+    }
+
+    function extraerDni(rawText) {
+      const match = rawText.match(/\b\d{8}\b/);
+      return match ? match[0] : null;
+    }
+
+    function renderResultado(dni, registro, rawText) {
+      if (registro) {
+        resultEl.innerHTML = `
+          <div class="card ok">
+            <strong>DNI encontrado: ${dni}</strong>
+            <p><strong>Apellidos y nombres:</strong> ${registro.nombres_apellidos}</p>
+            <p><strong>Ítem:</strong> ${registro.item}</p>
+            <p><strong>Contrato:</strong> ${registro.contrato}</p>
+            <p><strong>Estado:</strong> ${registro.estado}</p>
+            <details><summary>Lectura cruda</summary><pre>${rawText}</pre></details>
+          </div>
+        `;
+      } else {
+        resultEl.innerHTML = `
+          <div class="card err">
+            <strong>DNI no registrado: ${dni || "No detectado"}</strong>
+            <p>No figura en la nómina del contrato 37032601335.</p>
+            <details><summary>Lectura cruda</summary><pre>${rawText}</pre></details>
+          </div>
+        `;
+      }
+    }
+
+    async function iniciarEscaneo() {
+      if (controls) {
+        controls.stop();
+        controls = null;
+      }
+      locked = false;
+      resultEl.innerHTML = "";
+      statusEl.textContent = "Abriendo cámara...";
+
+      try {
+        controls = await codeReader.decodeFromConstraints(
+          { video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } } },
+          videoEl,
+          async (result) => {
+            if (!result || locked) return;
+            locked = true;
+
+            const rawText = result.getText();
+            const dni = extraerDni(rawText);
+
+            controls?.stop();
+            controls = null;
+
+            statusEl.textContent = "Buscando en base de datos...";
+            const registro = dni ? baseDatos[dni] || null : null;
+
+            statusEl.textContent = "Escaneo completado.";
+            renderResultado(dni, registro, rawText);
+          }
+        );
+        statusEl.textContent = "Apunta la cámara al código de barras del DNI...";
+      } catch (e) {
+        statusEl.textContent = `Error al iniciar cámara: ${e.message}`;
+      }
+    }
+
+    btnStart.addEventListener("click", iniciarEscaneo);
+    btnReset.addEventListener("click", iniciarEscaneo);
+
+    cargarBD();
+  </script>
+</body>
+</html>
