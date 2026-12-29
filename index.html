@@ -434,7 +434,7 @@
         <span class="brand-dot"></span>
         <h1>Escaner DNI</h1>
       </div>
-      <button id="btnOpenDb" class="chip" type="button">Sin base</button>
+      <button id="btnOpenDb" class="chip" type="button">Subir base</button>
     </header>
 
     <section id="scannerCard" class="scanner-card">
@@ -493,8 +493,8 @@
   <script type="module">
     import { BrowserMultiFormatReader } from "https://cdn.jsdelivr.net/npm/@zxing/browser@0.1.5/+esm";
 
-    const STORAGE_KEY = "dni_scanner_custom_db_v1";
-    const STORAGE_META_KEY = "dni_scanner_custom_meta_v1";
+    const STORAGE_KEY = "dni_scanner_custom_db_v2";
+    const STORAGE_META_KEY = "dni_scanner_custom_meta_v2";
 
     const scannerCard = document.getElementById("scannerCard");
     const videoEl = document.getElementById("video");
@@ -543,12 +543,16 @@
         btnOpenDb.textContent = `${total} DNI · ${origen}`;
         sheetDesc.textContent = `${total} registros activos (${origen}). Guardados solo en este dispositivo.`;
       } else {
-        btnOpenDb.textContent = "Sin base";
+        btnOpenDb.textContent = "Subir base";
         sheetDesc.textContent = "Sin base cargada. Sube tu propio archivo JSON o Excel (.xlsx, .xlsm, .xls) para buscar DNIs.";
       }
     }
 
     async function cargarBDInicial() {
+      // Limpia cualquier base antigua guardada de versiones anteriores
+      localStorage.removeItem("dni_scanner_custom_db_v1");
+      localStorage.removeItem("dni_scanner_custom_meta_v1");
+
       const guardada = localStorage.getItem(STORAGE_KEY);
       if (guardada) {
         try {
