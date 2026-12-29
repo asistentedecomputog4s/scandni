@@ -3,24 +3,42 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Escáner DNI - IMCO (Contrato 37032601335)</title>
+  <title>Escáner DNI — Base Personalizada</title>
   <style>
-    body { font-family: system-ui, sans-serif; max-width: 600px; margin: 2rem auto; padding: 0 1rem; color: #111827; }
+    body { font-family: system-ui, sans-serif; max-width: 640px; margin: 2rem auto; padding: 0 1rem; color: #111827; }
     video { width: 100%; border-radius: 12px; background: #111; }
-    .controls { display: flex; gap: 0.75rem; margin: 1rem 0; flex-wrap: wrap; }
-    button { padding: 0.65rem 1rem; border: 0; border-radius: 8px; cursor: pointer; font-weight: 600; }
+    .panel { border: 1px solid #d1d5db; border-radius: 12px; padding: 1rem; margin: 1rem 0; background: #f9fafb; }
+    .controls { display: flex; gap: 0.6rem; margin: 0.85rem 0; flex-wrap: wrap; }
+    button, .file-label {
+      padding: 0.6rem 0.95rem; border: 0; border-radius: 8px;
+      cursor: pointer; font-weight: 600; font-size: 0.9rem; display: inline-block;
+    }
     #btnStart { background: #111827; color: #fff; }
     #btnReset { background: #e5e7eb; color: #111827; }
+    .file-label { background: #2563eb; color: #fff; }
+    #btnExport { background: #0f766e; color: #fff; }
+    #btnClearDb { background: #fee2e2; color: #991b1b; }
+    input[type="file"] { display: none; }
     .card { border: 1px solid #d1d5db; border-radius: 12px; padding: 1rem; margin-top: 1rem; }
     .ok { border-color: #16a34a; background: #f0fdf4; }
     .err { border-color: #dc2626; background: #fef2f2; }
-    .meta { color: #4b5563; font-size: 0.9rem; margin-bottom: 1rem; }
+    .meta { color: #4b5563; font-size: 0.88rem; margin: 0.25rem 0; }
     pre { white-space: pre-wrap; word-break: break-word; font-size: 0.85rem; }
   </style>
 </head>
 <body>
-  <h1>Escáner de DNI — IMCO</h1>
-  <p class="meta">Contrato 37032601335 · Servicio de Obras Electromecánicas (Sistema de Bombeo de Relaves Enlozada)</p>
+  <h1>Escáner de DNI</h1>
+
+  <div class="panel">
+    <strong>Base de datos activa</strong>
+    <p id="dbInfo" class="meta">Cargando...</p>
+    <div class="controls">
+      <label class="file-label" for="fileInput">Subir JSON o Excel (.xlsx/.xlsm)</label>
+      <input id="fileInput" type="file" accept=".json,.xlsx,.xlsm,.xls" />
+      <button id="btnExport" type="button">Descargar JSON</button>
+      <button id="btnClearDb" type="button">Borrar base local</button>
+    </div>
+  </div>
 
   <video id="video" playsinline muted></video>
 
@@ -29,33 +47,159 @@
     <button id="btnReset">Reset / Escanear de nuevo</button>
   </div>
 
-  <div id="status">Cargando base de datos...</div>
+  <div id="status">Listo para escanear.</div>
   <div id="result"></div>
+
+  <!-- SheetJS para leer .xlsx / .xlsm / .xls directamente en el navegador -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 
   <script type="module">
     import { BrowserMultiFormatReader } from "https://cdn.jsdelivr.net/npm/@zxing/browser@0.1.5/+esm";
 
+    const STORAGE_KEY = "dni_scanner_custom_db_v1";
+    const STORAGE_META_KEY = "dni_scanner_custom_meta_v1";
+
     const videoEl = document.getElementById("video");
     const statusEl = document.getElementById("status");
     const resultEl = document.getElementById("result");
+    const dbInfoEl = document.getElementById("dbInfo");
+    const fileInput = document.getElementById("fileInput");
     const btnStart = document.getElementById("btnStart");
     const btnReset = document.getElementById("btnReset");
+    const btnExport = document.getElementById("btnExport");
+    const btnClearDb = document.getElementById("btnClearDb");
 
     const codeReader = new BrowserMultiFormatReader();
     let controls = null;
     let locked = false;
     let baseDatos = {};
 
-    async function cargarBD() {
+    function actualizarInfoBD(origen = "local") {
+      const total = Object.keys(baseDatos).length;
+      dbInfoEl.textContent = total > 0
+        ? `${total} registros cargados (${origen}).`
+        : "Sin base de datos cargada. Sube un archivo JSON o Excel.";
+    }
+
+    async function cargarBDInicial() {
+      const guardada = localStorage.getItem(STORAGE_KEY);
+      if (guardada) {
+        try {
+          baseDatos = JSON.parse(guardada);
+          const meta = localStorage.getItem(STORAGE_META_KEY) || "archivo subido";
+          actualizarInfoBD(meta);
+          return;
+        } catch {
+          localStorage.removeItem(STORAGE_KEY);
+        }
+      }
+
+      // Respaldo opcional: si existe dni-db.json en el repo
       try {
         const resp = await fetch("./dni-db.json", { cache: "no-store" });
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-        baseDatos = await resp.json();
-        statusEl.textContent = `Base cargada (${Object.keys(baseDatos).length} registros). Listo para escanear.`;
-      } catch (e) {
-        statusEl.textContent = `Error al cargar dni-db.json: ${e.message}`;
-      }
+        if (resp.ok) {
+          baseDatos = await resp.json();
+          actualizarInfoBD("dni-db.json del repositorio");
+          return;
+        }
+      } catch {}
+
+      actualizarInfoBD();
     }
+
+    function normalizarDni(valor) {
+      const soloDigitos = String(valor ?? "").replace(/\D/g, "");
+      if (!soloDigitos) return null;
+      return soloDigitos.length <= 8 ? soloDigitos.padStart(8, "0") : soloDigitos;
+    }
+
+    function convertirFilasAObjeto(rows) {
+      // Busca automáticamente la fila de encabezados que contenga "DNI"
+      const headerIdx = rows.findIndex((r) =>
+        r.some((celda) => String(celda ?? "").trim().toUpperCase() === "DNI")
+      );
+      if (headerIdx === -1) {
+        throw new Error('No se encontró una columna llamada "DNI" en la primera hoja.');
+      }
+
+      const headers = rows[headerIdx].map((h) => String(h ?? "").trim().toUpperCase());
+      const dniCol = headers.indexOf("DNI");
+      const db = {};
+
+      for (let i = headerIdx + 1; i < rows.length; i++) {
+        const row = rows[i];
+        if (!row || row.every((c) => String(c ?? "").trim() === "")) continue;
+
+        const dni = normalizarDni(row[dniCol]);
+        if (!dni || !/^\d{8}$/.test(dni)) continue;
+
+        const registro = {};
+        headers.forEach((h, colIdx) => {
+          if (!h || colIdx === dniCol) return;
+          registro[h.toLowerCase().replace(/\s+/g, "_")] = String(row[colIdx] ?? "").trim();
+        });
+        db[dni] = registro;
+      }
+
+      return db;
+    }
+
+    fileInput.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+
+      try {
+        let nuevaBD = {};
+        const ext = file.name.split(".").pop().toLowerCase();
+
+        if (ext === "json") {
+          const text = await file.text();
+          nuevaBD = JSON.parse(text);
+        } else {
+          const buffer = await file.arrayBuffer();
+          const wb = XLSX.read(buffer, { type: "array" });
+          const firstSheet = wb.Sheets[wb.SheetNames[0]];
+          const rows = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: "" });
+          nuevaBD = convertirFilasAObjeto(rows);
+        }
+
+        const total = Object.keys(nuevaBD).length;
+        if (total === 0) throw new Error("El archivo no contiene registros de DNI válidos.");
+
+        baseDatos = nuevaBD;
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(baseDatos));
+        localStorage.setItem(STORAGE_META_KEY, file.name);
+        actualizarInfoBD(file.name);
+        statusEl.textContent = `Base actualizada: ${total} registros listos para escanear.`;
+      } catch (err) {
+        statusEl.textContent = `Error al cargar archivo: ${err.message}`;
+      } finally {
+        fileInput.value = "";
+      }
+    });
+
+    btnExport.addEventListener("click", () => {
+      if (Object.keys(baseDatos).length === 0) {
+        statusEl.textContent = "No hay datos para descargar.";
+        return;
+      }
+      const blob = new Blob([JSON.stringify(baseDatos, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "dni-db.json";
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    btnClearDb.addEventListener("click", () => {
+      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(STORAGE_META_KEY);
+      baseDatos = {};
+      resultEl.innerHTML = "";
+      actualizarInfoBD();
+      statusEl.textContent = "Base local eliminada.";
+    });
 
     function extraerDni(rawText) {
       const match = rawText.match(/\b\d{8}\b/);
@@ -64,13 +208,13 @@
 
     function renderResultado(dni, registro, rawText) {
       if (registro) {
+        const campos = Object.entries(registro)
+          .map(([k, v]) => `<p><strong>${k.replace(/_/g, " ")}:</strong> ${v}</p>`)
+          .join("");
         resultEl.innerHTML = `
           <div class="card ok">
             <strong>DNI encontrado: ${dni}</strong>
-            <p><strong>Apellidos y nombres:</strong> ${registro.nombres_apellidos}</p>
-            <p><strong>Ítem:</strong> ${registro.item}</p>
-            <p><strong>Contrato:</strong> ${registro.contrato}</p>
-            <p><strong>Estado:</strong> ${registro.estado}</p>
+            ${campos}
             <details><summary>Lectura cruda</summary><pre>${rawText}</pre></details>
           </div>
         `;
@@ -78,7 +222,6 @@
         resultEl.innerHTML = `
           <div class="card err">
             <strong>DNI no registrado: ${dni || "No detectado"}</strong>
-            <p>No figura en la nómina del contrato 37032601335.</p>
             <details><summary>Lectura cruda</summary><pre>${rawText}</pre></details>
           </div>
         `;
@@ -108,9 +251,7 @@
             controls?.stop();
             controls = null;
 
-            statusEl.textContent = "Buscando en base de datos...";
             const registro = dni ? baseDatos[dni] || null : null;
-
             statusEl.textContent = "Escaneo completado.";
             renderResultado(dni, registro, rawText);
           }
@@ -124,7 +265,7 @@
     btnStart.addEventListener("click", iniciarEscaneo);
     btnReset.addEventListener("click", iniciarEscaneo);
 
-    cargarBD();
+    cargarBDInicial();
   </script>
 </body>
 </html>
