@@ -2,83 +2,550 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Escáner DNI — Base Personalizada</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#090d16" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Escaner DNI</title>
   <style>
-    body { font-family: system-ui, sans-serif; max-width: 640px; margin: 2rem auto; padding: 0 1rem; color: #111827; }
-    video { width: 100%; border-radius: 12px; background: #111; }
-    .panel { border: 1px solid #d1d5db; border-radius: 12px; padding: 1rem; margin: 1rem 0; background: #f9fafb; }
-    .controls { display: flex; gap: 0.6rem; margin: 0.85rem 0; flex-wrap: wrap; }
-    button, .file-label {
-      padding: 0.6rem 0.95rem; border: 0; border-radius: 8px;
-      cursor: pointer; font-weight: 600; font-size: 0.9rem; display: inline-block;
+    :root {
+      --bg: #090d16;
+      --surface: #111827;
+      --surface-2: #172033;
+      --border: rgba(148, 163, 184, 0.16);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-soft: rgba(56, 189, 248, 0.14);
+      --ok-bg: rgba(16, 185, 129, 0.12);
+      --ok-border: rgba(16, 185, 129, 0.45);
+      --ok-text: #6ee7b7;
+      --err-bg: rgba(244, 63, 94, 0.12);
+      --err-border: rgba(244, 63, 94, 0.45);
+      --err-text: #fda4af;
+      --radius: 20px;
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
     }
-    #btnStart { background: #111827; color: #fff; }
-    #btnReset { background: #e5e7eb; color: #111827; }
-    .file-label { background: #2563eb; color: #fff; }
-    #btnExport { background: #0f766e; color: #fff; }
-    #btnClearDb { background: #fee2e2; color: #991b1b; }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+      min-height: 100dvh;
+      overflow-x: hidden;
+    }
+
+    .app {
+      max-width: 520px;
+      margin: 0 auto;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      padding: 14px 16px calc(92px + var(--safe-bottom));
+      gap: 14px;
+    }
+
+    /* Top Bar */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 4px 2px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 999px;
+      background: var(--accent);
+      box-shadow: 0 0 14px var(--accent);
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 1.05rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .chip {
+      font-size: 0.75rem;
+      color: var(--muted);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      padding: 6px 10px;
+      border-radius: 999px;
+      white-space: nowrap;
+      max-width: 185px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Viewfinder Card */
+    .scanner-card {
+      position: relative;
+      border-radius: var(--radius);
+      overflow: hidden;
+      background: #04060b;
+      border: 1px solid var(--border);
+      aspect-ratio: 4 / 5;
+      max-height: 54dvh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+    }
+    video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .overlay {
+      inset: 0;
+      position: absolute;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: radial-gradient(circle at center, transparent 48%, rgba(4, 6, 11, 0.58) 100%);
+    }
+    .frame {
+      width: 88%;
+      height: 138px;
+      border-radius: 16px;
+      border: 1.5px solid rgba(255, 255, 255, 0.25);
+      position: relative;
+      overflow: hidden;
+    }
+    .frame::before, .frame::after {
+      content: "";
+      position: absolute;
+      width: 24px;
+      height: 24px;
+      border-color: var(--accent);
+      border-style: solid;
+    }
+    .frame::before { top: 0; left: 0; border-width: 3px 0 0 3px; border-top-left-radius: 14px; }
+    .frame::after { bottom: 0; right: 0; border-width: 0 3px 3px 0; border-bottom-right-radius: 14px; }
+    .scan-line {
+      position: absolute;
+      left: 8px;
+      right: 8px;
+      height: 2px;
+      background: linear-gradient(90deg, transparent, var(--accent), transparent);
+      box-shadow: 0 0 12px var(--accent);
+      animation: scanMove 2.2s ease-in-out infinite;
+      opacity: 0;
+    }
+    .scanning .scan-line { opacity: 1; }
+    @keyframes scanMove {
+      0%, 100% { top: 14px; }
+      50% { top: calc(100% - 16px); }
+    }
+    .placeholder {
+      position: absolute;
+      text-align: center;
+      padding: 20px;
+      color: var(--muted);
+      font-size: 0.92rem;
+      line-height: 1.45;
+      transition: opacity 0.25s ease;
+    }
+    .active-video .placeholder { opacity: 0; pointer-events: none; }
+
+    .status-pill {
+      position: absolute;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(9, 13, 22, 0.78);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--border);
+      padding: 7px 14px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      color: var(--text);
+      white-space: nowrap;
+      max-width: calc(100% - 28px);
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+
+    /* Manual Search Bar */
+    .manual-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .manual-input {
+      flex: 1;
+      height: 46px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 0.96rem;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      padding: 0 14px;
+      outline: none;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .manual-input::placeholder {
+      color: var(--muted);
+      font-weight: 500;
+      letter-spacing: 0;
+    }
+    .manual-input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
+    }
+    .btn-lookup {
+      height: 46px;
+      padding: 0 16px;
+      border-radius: 14px;
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      font-size: 0.9rem;
+      white-space: nowrap;
+    }
+
+    /* Result Sheet */
+    .result-area {
+      min-height: 12px;
+    }
+    .result-card {
+      border-radius: var(--radius);
+      padding: 16px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      animation: riseIn 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    @keyframes riseIn {
+      from { opacity: 0; transform: translateY(10px) scale(0.985); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .result-card.ok {
+      background: linear-gradient(180deg, var(--ok-bg), rgba(17, 24, 39, 0.95));
+      border-color: var(--ok-border);
+    }
+    .result-card.err {
+      background: linear-gradient(180deg, var(--err-bg), rgba(17, 24, 39, 0.95));
+      border-color: var(--err-border);
+    }
+    .result-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    .badge {
+      font-size: 0.74rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      padding: 4px 10px;
+      border-radius: 999px;
+    }
+    .ok .badge { background: rgba(16, 185, 129, 0.2); color: var(--ok-text); }
+    .err .badge { background: rgba(244, 63, 94, 0.2); color: var(--err-text); }
+    .dni-num {
+      font-size: 1.15rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+    }
+    .fields {
+      display: grid;
+      gap: 8px;
+    }
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: rgba(9, 13, 22, 0.55);
+      border: 1px solid rgba(148, 163, 184, 0.1);
+    }
+    .field-label {
+      font-size: 0.72rem;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .field-val {
+      font-size: 0.95rem;
+      font-weight: 600;
+      color: var(--text);
+    }
+    details {
+      margin-top: 10px;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+    pre {
+      margin: 6px 0 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+      background: rgba(4, 6, 11, 0.6);
+      padding: 10px;
+      border-radius: 10px;
+    }
+
+    /* Bottom Dock */
+    .dock {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      padding: 12px 16px calc(12px + var(--safe-bottom));
+      background: linear-gradient(180deg, rgba(9, 13, 22, 0) 0%, rgba(9, 13, 22, 0.92) 32%, rgba(9, 13, 22, 0.99) 100%);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      z-index: 20;
+    }
+    .dock-inner {
+      max-width: 520px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 10px;
+    }
+    button, .btn-like {
+      border: 0;
+      border-radius: 16px;
+      font-family: inherit;
+      font-weight: 650;
+      cursor: pointer;
+      transition: transform 0.12s ease, opacity 0.15s ease, background 0.15s ease;
+    }
+    button:active, .btn-like:active { transform: scale(0.97); }
+    .btn-primary {
+      height: 52px;
+      background: var(--text);
+      color: var(--bg);
+      font-size: 0.98rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+    }
+    .btn-secondary {
+      height: 52px;
+      padding: 0 18px;
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      font-size: 0.92rem;
+    }
+
+    /* Drawer / Modal for Base Management */
+    .backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.72);
+      backdrop-filter: blur(6px);
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+      z-index: 40;
+    }
+    .backdrop.open { display: flex; }
+    .sheet {
+      width: 100%;
+      max-width: 520px;
+      background: var(--surface);
+      border-top-left-radius: 26px;
+      border-top-right-radius: 26px;
+      border: 1px solid var(--border);
+      padding: 18px 18px calc(24px + var(--safe-bottom));
+      animation: sheetUp 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    @keyframes sheetUp {
+      from { transform: translateY(100%); }
+      to { transform: translateY(0); }
+    }
+    .sheet-handle {
+      width: 40px;
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.35);
+      margin: 0 auto 14px;
+    }
+    .sheet h2 {
+      margin: 0 0 6px;
+      font-size: 1.08rem;
+    }
+    .sheet p {
+      margin: 0 0 14px;
+      color: var(--muted);
+      font-size: 0.86rem;
+      line-height: 1.45;
+    }
+    .sheet-actions {
+      display: grid;
+      gap: 10px;
+    }
+    .btn-accent {
+      height: 48px;
+      background: var(--accent);
+      color: #04131d;
+      font-size: 0.94rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .btn-ghost {
+      height: 46px;
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      font-size: 0.9rem;
+    }
+    .btn-danger {
+      height: 46px;
+      background: rgba(244, 63, 94, 0.14);
+      color: var(--err-text);
+      border: 1px solid rgba(244, 63, 94, 0.35);
+      font-size: 0.9rem;
+    }
     input[type="file"] { display: none; }
-    .card { border: 1px solid #d1d5db; border-radius: 12px; padding: 1rem; margin-top: 1rem; }
-    .ok { border-color: #16a34a; background: #f0fdf4; }
-    .err { border-color: #dc2626; background: #fef2f2; }
-    .meta { color: #4b5563; font-size: 0.88rem; margin: 0.25rem 0; }
-    pre { white-space: pre-wrap; word-break: break-word; font-size: 0.85rem; }
   </style>
 </head>
 <body>
-  <h1>Escáner de DNI</h1>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <h1>Escaner DNI</h1>
+      </div>
+      <button id="btnOpenDb" class="chip" type="button">Sin base</button>
+    </header>
 
-  <div class="panel">
-    <strong>Base de datos activa</strong>
-    <p id="dbInfo" class="meta">Cargando...</p>
-    <div class="controls">
-      <label class="file-label" for="fileInput">Subir JSON o Excel (.xlsx/.xlsm)</label>
-      <input id="fileInput" type="file" accept=".json,.xlsx,.xlsm,.xls" />
-      <button id="btnExport" type="button">Descargar JSON</button>
-      <button id="btnClearDb" type="button">Borrar base local</button>
+    <section id="scannerCard" class="scanner-card">
+      <video id="video" playsinline muted></video>
+      <div class="overlay">
+        <div class="frame">
+          <div class="scan-line"></div>
+        </div>
+      </div>
+      <div id="placeholder" class="placeholder">
+        Toca <strong>Escanear</strong> para abrir la cámara y enfocar el código de barras del DNI.
+      </div>
+      <div id="statusPill" class="status-pill">Listo</div>
+    </section>
+
+
+    <form id="manualForm" class="manual-row" autocomplete="off">
+      <input
+        id="manualDni"
+        class="manual-input"
+        type="text"
+        inputmode="numeric"
+        maxlength="8"
+        placeholder="Escribir DNI manual (8 dígitos)"
+        aria-label="Escribir DNI manual"
+      />
+      <button id="btnManualLookup" class="btn-lookup" type="submit">Buscar</button>
+    </form>
+
+    <section id="resultArea" class="result-area"></section>
+  </div>
+
+  <div class="dock">
+    <div class="dock-inner">
+      <button id="btnStart" class="btn-primary" type="button">Escanear</button>
+      <button id="btnReset" class="btn-secondary" type="button">Reset</button>
     </div>
   </div>
 
-  <video id="video" playsinline muted></video>
-
-  <div class="controls">
-    <button id="btnStart">Activar cámara</button>
-    <button id="btnReset">Reset / Escanear de nuevo</button>
+  <div id="backdrop" class="backdrop" aria-hidden="true">
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+      <div class="sheet-handle"></div>
+      <h2 id="sheetTitle">Base de datos local</h2>
+      <p id="sheetDesc">Cada usuario guarda su propio archivo en este dispositivo.</p>
+      <div class="sheet-actions">
+        <label class="btn-like btn-accent" for="fileInput">Subir JSON o Excel (.xlsx / .xlsm)</label>
+        <input id="fileInput" type="file" accept=".json,.xlsx,.xlsm,.xls" />
+        <button id="btnExport" class="btn-ghost" type="button">Descargar dni-db.json</button>
+        <button id="btnClearDb" class="btn-danger" type="button">Borrar base local</button>
+        <button id="btnCloseSheet" class="btn-ghost" type="button">Cerrar</button>
+      </div>
+    </div>
   </div>
 
-  <div id="status">Listo para escanear.</div>
-  <div id="result"></div>
-
-  <!-- SheetJS para leer .xlsx / .xlsm / .xls directamente en el navegador -->
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-
   <script type="module">
     import { BrowserMultiFormatReader } from "https://cdn.jsdelivr.net/npm/@zxing/browser@0.1.5/+esm";
 
     const STORAGE_KEY = "dni_scanner_custom_db_v1";
     const STORAGE_META_KEY = "dni_scanner_custom_meta_v1";
 
+    const scannerCard = document.getElementById("scannerCard");
     const videoEl = document.getElementById("video");
-    const statusEl = document.getElementById("status");
-    const resultEl = document.getElementById("result");
-    const dbInfoEl = document.getElementById("dbInfo");
-    const fileInput = document.getElementById("fileInput");
+    const statusPill = document.getElementById("statusPill");
+    const resultArea = document.getElementById("resultArea");
     const btnStart = document.getElementById("btnStart");
     const btnReset = document.getElementById("btnReset");
+    const manualForm = document.getElementById("manualForm");
+    const manualDniInput = document.getElementById("manualDni");
+    const btnOpenDb = document.getElementById("btnOpenDb");
+    const backdrop = document.getElementById("backdrop");
+    const btnCloseSheet = document.getElementById("btnCloseSheet");
+    const fileInput = document.getElementById("fileInput");
     const btnExport = document.getElementById("btnExport");
     const btnClearDb = document.getElementById("btnClearDb");
+    const sheetDesc = document.getElementById("sheetDesc");
 
     const codeReader = new BrowserMultiFormatReader();
     let controls = null;
     let locked = false;
     let baseDatos = {};
 
-    function actualizarInfoBD(origen = "local") {
+    function setStatus(msg) {
+      statusPill.textContent = msg;
+    }
+
+    function openSheet() {
+      backdrop.classList.add("open");
+      backdrop.setAttribute("aria-hidden", "false");
+    }
+
+    function closeSheet() {
+      backdrop.classList.remove("open");
+      backdrop.setAttribute("aria-hidden", "true");
+    }
+
+    btnOpenDb.addEventListener("click", openSheet);
+    btnCloseSheet.addEventListener("click", closeSheet);
+    backdrop.addEventListener("click", (e) => {
+      if (e.target === backdrop) closeSheet();
+    });
+
+    function actualizarInfoBD(origen = "sin base") {
       const total = Object.keys(baseDatos).length;
-      dbInfoEl.textContent = total > 0
-        ? `${total} registros cargados (${origen}).`
-        : "Sin base de datos cargada. Sube un archivo JSON o Excel.";
+      if (total > 0) {
+        btnOpenDb.textContent = `${total} DNI · ${origen}`;
+        sheetDesc.textContent = `${total} registros activos (${origen}). Guardados solo en este dispositivo.`;
+      } else {
+        btnOpenDb.textContent = "Sin base";
+        sheetDesc.textContent = "Sin base cargada. Sube tu propio archivo JSON o Excel (.xlsx, .xlsm, .xls) para buscar DNIs.";
+      }
     }
 
     async function cargarBDInicial() {
@@ -86,23 +553,13 @@
       if (guardada) {
         try {
           baseDatos = JSON.parse(guardada);
-          const meta = localStorage.getItem(STORAGE_META_KEY) || "archivo subido";
+          const meta = localStorage.getItem(STORAGE_META_KEY) || "local";
           actualizarInfoBD(meta);
           return;
         } catch {
           localStorage.removeItem(STORAGE_KEY);
         }
       }
-
-      // Respaldo opcional: si existe dni-db.json en el repo
-      try {
-        const resp = await fetch("./dni-db.json", { cache: "no-store" });
-        if (resp.ok) {
-          baseDatos = await resp.json();
-          actualizarInfoBD("dni-db.json del repositorio");
-          return;
-        }
-      } catch {}
 
       actualizarInfoBD();
     }
@@ -114,12 +571,11 @@
     }
 
     function convertirFilasAObjeto(rows) {
-      // Busca automáticamente la fila de encabezados que contenga "DNI"
       const headerIdx = rows.findIndex((r) =>
         r.some((celda) => String(celda ?? "").trim().toUpperCase() === "DNI")
       );
       if (headerIdx === -1) {
-        throw new Error('No se encontró una columna llamada "DNI" en la primera hoja.');
+        throw new Error('No se encontró la columna "DNI".');
       }
 
       const headers = rows[headerIdx].map((h) => String(h ?? "").trim().toUpperCase());
@@ -129,7 +585,6 @@
       for (let i = headerIdx + 1; i < rows.length; i++) {
         const row = rows[i];
         if (!row || row.every((c) => String(c ?? "").trim() === "")) continue;
-
         const dni = normalizarDni(row[dniCol]);
         if (!dni || !/^\d{8}$/.test(dni)) continue;
 
@@ -140,7 +595,6 @@
         });
         db[dni] = registro;
       }
-
       return db;
     }
 
@@ -153,34 +607,33 @@
         const ext = file.name.split(".").pop().toLowerCase();
 
         if (ext === "json") {
-          const text = await file.text();
-          nuevaBD = JSON.parse(text);
+          nuevaBD = JSON.parse(await file.text());
         } else {
           const buffer = await file.arrayBuffer();
           const wb = XLSX.read(buffer, { type: "array" });
-          const firstSheet = wb.Sheets[wb.SheetNames[0]];
-          const rows = XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: "" });
+          const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: "" });
           nuevaBD = convertirFilasAObjeto(rows);
         }
 
         const total = Object.keys(nuevaBD).length;
-        if (total === 0) throw new Error("El archivo no contiene registros de DNI válidos.");
+        if (!total) throw new Error("Archivo sin DNIs válidos.");
 
         baseDatos = nuevaBD;
         localStorage.setItem(STORAGE_KEY, JSON.stringify(baseDatos));
         localStorage.setItem(STORAGE_META_KEY, file.name);
         actualizarInfoBD(file.name);
-        statusEl.textContent = `Base actualizada: ${total} registros listos para escanear.`;
+        setStatus(`Cargados ${total} registros`);
+        closeSheet();
       } catch (err) {
-        statusEl.textContent = `Error al cargar archivo: ${err.message}`;
+        sheetDesc.textContent = `Error: ${err.message}`;
       } finally {
         fileInput.value = "";
       }
     });
 
     btnExport.addEventListener("click", () => {
-      if (Object.keys(baseDatos).length === 0) {
-        statusEl.textContent = "No hay datos para descargar.";
+      if (!Object.keys(baseDatos).length) {
+        sheetDesc.textContent = "No hay datos para exportar.";
         return;
       }
       const blob = new Blob([JSON.stringify(baseDatos, null, 2)], { type: "application/json" });
@@ -196,9 +649,9 @@
       localStorage.removeItem(STORAGE_KEY);
       localStorage.removeItem(STORAGE_META_KEY);
       baseDatos = {};
-      resultEl.innerHTML = "";
+      resultArea.innerHTML = "";
       actualizarInfoBD();
-      statusEl.textContent = "Base local eliminada.";
+      setStatus("Base local borrada");
     });
 
     function extraerDni(rawText) {
@@ -206,26 +659,52 @@
       return match ? match[0] : null;
     }
 
-    function renderResultado(dni, registro, rawText) {
+    function escaparHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+    }
+
+    function renderResultado(dni, registro, rawText = "") {
       if (registro) {
-        const campos = Object.entries(registro)
-          .map(([k, v]) => `<p><strong>${k.replace(/_/g, " ")}:</strong> ${v}</p>`)
-          .join("");
-        resultEl.innerHTML = `
-          <div class="card ok">
-            <strong>DNI encontrado: ${dni}</strong>
-            ${campos}
-            <details><summary>Lectura cruda</summary><pre>${rawText}</pre></details>
+        const items = Object.entries(registro)
+          .filter(([, v]) => String(v ?? "").trim() !== "")
+          .map(([k, v]) => `
+            <div class="field">
+              <span class="field-label">${escaparHtml(k.replace(/_/g, " "))}</span>
+              <span class="field-val">${escaparHtml(v)}</span>
+            </div>
+          `).join("");
+
+        resultArea.innerHTML = `
+          <div class="result-card ok">
+            <div class="result-head">
+              <span class="dni-num">DNI ${escaparHtml(dni)}</span>
+              <span class="badge">Registrado</span>
+            </div>
+            <div class="fields">${items}</div>
+            ${rawText ? `<details><summary>Lectura cruda</summary><pre>${escaparHtml(rawText)}</pre></details>` : ""}
           </div>
         `;
       } else {
-        resultEl.innerHTML = `
-          <div class="card err">
-            <strong>DNI no registrado: ${dni || "No detectado"}</strong>
-            <details><summary>Lectura cruda</summary><pre>${rawText}</pre></details>
+        resultArea.innerHTML = `
+          <div class="result-card err">
+            <div class="result-head">
+              <span class="dni-num">DNI ${escaparHtml(dni || "—")}</span>
+              <span class="badge">No encontrado</span>
+            </div>
+            <div class="fields">
+              <div class="field">
+                <span class="field-label">Estado</span>
+                <span class="field-val">No figura en la base de datos activa</span>
+              </div>
+            </div>
+            ${rawText ? `<details><summary>Lectura cruda</summary><pre>${escaparHtml(rawText)}</pre></details>` : ""}
           </div>
         `;
       }
+      resultArea.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }
 
     async function iniciarEscaneo() {
@@ -234,14 +713,21 @@
         controls = null;
       }
       locked = false;
-      resultEl.innerHTML = "";
-      statusEl.textContent = "Abriendo cámara...";
+      resultArea.innerHTML = "";
+      scannerCard.classList.add("active-video", "scanning");
+      setStatus("Abriendo cámara...");
 
       try {
         controls = await codeReader.decodeFromConstraints(
-          { video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } } },
+          {
+            video: {
+              facingMode: { ideal: "environment" },
+              width: { ideal: 1280 },
+              height: { ideal: 720 }
+            }
+          },
           videoEl,
-          async (result) => {
+          (result) => {
             if (!result || locked) return;
             locked = true;
 
@@ -250,20 +736,59 @@
 
             controls?.stop();
             controls = null;
+            scannerCard.classList.remove("scanning");
+
+            if (navigator.vibrate) navigator.vibrate(60);
 
             const registro = dni ? baseDatos[dni] || null : null;
-            statusEl.textContent = "Escaneo completado.";
+            setStatus(registro ? "Encontrado" : "No encontrado");
             renderResultado(dni, registro, rawText);
           }
         );
-        statusEl.textContent = "Apunta la cámara al código de barras del DNI...";
+        setStatus("Enfoca el código de barras");
       } catch (e) {
-        statusEl.textContent = `Error al iniciar cámara: ${e.message}`;
+        scannerCard.classList.remove("active-video", "scanning");
+        setStatus(`Error: ${e.message}`);
       }
     }
 
+    function resetApp() {
+      manualDniInput.value = "";
+      iniciarEscaneo();
+    }
+
     btnStart.addEventListener("click", iniciarEscaneo);
-    btnReset.addEventListener("click", iniciarEscaneo);
+    btnReset.addEventListener("click", resetApp);
+
+    function buscarManual(dniRaw) {
+      const dni = normalizarDni(dniRaw);
+      if (!dni || !/^\d{8}$/.test(dni)) {
+        setStatus("Ingresa un DNI de 8 dígitos");
+        manualDniInput.focus();
+        return;
+      }
+
+      if (controls) {
+        controls.stop();
+        controls = null;
+      }
+      locked = true;
+      scannerCard.classList.remove("scanning");
+
+      const registro = baseDatos[dni] || null;
+      setStatus(registro ? "Encontrado (manual)" : "No encontrado");
+      renderResultado(dni, registro, "Búsqueda manual");
+    }
+
+    manualForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      buscarManual(manualDniInput.value);
+    });
+
+    manualDniInput.addEventListener("input", () => {
+      manualDniInput.value = manualDniInput.value.replace(/\D/g, "").slice(0, 8);
+    });
+
 
     cargarBDInicial();
   </script>
